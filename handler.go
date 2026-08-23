@@ -285,3 +285,21 @@ func patchStudent(c *fiber.Ctx) error {
 
 	return ok(c, "mahasiswa berhasil diperbarui sebagian", students[i])
 }
+
+func deleteStudent(c *fiber.Ctx) error {
+	id, valid := paramID(c)
+	if !valid {
+		return fail(c, fiber.StatusBadRequest, "id harus berupa angka positif")
+	}
+
+	i := findStudentIndex(id)
+	if i == -1 {
+		return fail(c, fiber.StatusNotFound, "mahasiswa tidak ditemukan")
+	}
+
+	// Menghapus elemen dari array Go dengan teknik memotong slice
+	students = append(students[:i], students[i+1:]...)
+
+	// Mengembalikan status 204: berhasil, dan tidak ada body JSON yang dikirim
+	return noContent(c)
+}
