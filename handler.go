@@ -159,3 +159,129 @@ func createStudent(c *fiber.Ctx) error {
 	// Mengembalikan 201 Created beserta header Location yang berisi URL data baru
 	return created(c, "mahasiswa berhasil ditambahkan", baru, "/api/v1/students/"+strconv.Itoa(baru.ID))
 }
+
+// PUT mengganti SELURUH isi. Field yang tidak dikirim akan memicu error validasi.
+func replaceStudent(c *fiber.Ctx) error {
+	id, valid := paramID(c)
+	if !valid {
+		return fail(c, fiber.StatusBadRequest, "id harus berupa angka positif")
+	}
+
+	i := findStudentIndex(id)
+	if i == -1 {
+		return fail(c, fiber.StatusNotFound, "mahasiswa tidak ditemukan")
+	}
+
+	var req ReplaceStudentRequest
+	if err := c.BodyParser(&req); err != nil {
+		return fail(c, fiber.StatusBadRequest, "body harus berupa JSON yang valid")
+	}
+
+	errs := map[string]string{}
+	req.Name = strings.TrimSpace(req.Name)
+	req.NIM = strings.TrimSpace(req.NIM)
+
+	if req.Name == "" {
+		errs["name"] = "nama wajib diisi pada PUT"
+	}
+	if req.NIM == "" {
+		errs["nim"] = "nim wajib diisi pada PUT"
+	}
+	if req.Grade < 0 || req.Grade > 100 {
+		errs["grade"] = "nilai harus berada di antara 0 dan 100 pada PUT"
+	}
+
+	// Cek NIM ganda (pastikan bukan NIM miliknya sendiri yang sedang dicek)
+	for j, s := range students {
+		if j != i && strings.EqualFold(s.NIM, req.NIM) {
+			errs["nim"] = "nim sudah dipakai oleh mahasiswa lain"
+			break
+		}
+	}
+
+	if len(errs) > 0 {
+		return failValidation(c, errs)
+	}
+
+	// Menimpa seluruh data
+	students[i].NIM = req.NIM
+	students[i].Name = req.Name
+	students[i].Grade = req.Grade
+	students[i].IsActive = req.IsActive
+
+	return ok(c, "mahasiswa berhasil diganti seluruhnya", students[i])
+}
+
+// PATCH hanya mengubah field yang benar-benar dikirim.
+func patchStudent(c *fiber.Ctx) error {
+	id, valid := paramID(c)
+	if !valid {
+		return fail(c, fiber.StatusBadRequest, "id harus berupa angka positif")
+	}
+
+	i := findStudentIndex(id)
+	if i == -1 {
+		return fail(c, fiber.StatusNotFound, "mahasiswa tidak ditemukan")
+	}
+
+	var req PatchStudentRequest
+	if err := c.BodyParser(&req); err != nil {
+		return fail(c, fiber.StatusBadRequest, "body harus berupa JSON yang valid")
+	}
+
+	if req.NIM == nil && req.Name == nil && req.Grade == nil && req.IsActive == nil {
+		return fail(c, fiber.StatusBadRequest, "tidak ada field yang diubah")
+	}
+
+	errs := map[string]string{}
+
+	if req.Name != nil {
+		nama := strings.TrimSpace(*req.Name)
+		if nama == "" {
+			errs["name"] = "nama tidak boleh kosong"
+		} else {
+			students[i].Name = nama
+		}
+	}
+
+	if req.NIM != nil {
+		nim := strings.TrimSpace(*req.NIM)
+		if nim == "" {
+			errs["nim"] = "nim tidak boleh kosong"
+		} else {
+			// Cek NIM ganda
+			nimGanda := false
+			for j, s := range students {
+				if j != i && strings.EqualFold(s.NIM, nim) {
+					nimGanda = true
+					break
+				}
+			}
+			if nimGanda {
+				errs["nim"] = "nim sudah dipakai oleh mahasiswa lain"
+			} else {
+				students[i].NIM = nim
+			}
+		}
+	}
+
+	if req.Grade != nil {
+		if *req.Grade < 0 || *req.Grade > 100 {
+			errs["grade"] = "nilai harus berada di antara 0 dan 100"
+		} else {
+			students[i].Grade = *req.Grade
+		}
+	}
+
+	// Jika validasi satuan gagal, kembalikan error sebelum mengembalikan respons sukses
+	if len(errs) > 0 {
+		return failValidation(c, errs)
+	}
+
+	// Update bool terpisah karena tidak perlu validasi kosong/rentang angka
+	if req.IsActive != nil {
+		students[i].IsActive = *req.IsActive
+	}
+
+	return ok(c, "mahasiswa berhasil diperbarui sebagian", students[i])
+}
