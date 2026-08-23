@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 )
@@ -103,4 +104,58 @@ func getStudent(c *fiber.Ctx) error {
 	}
 
 	return ok(c, "mahasiswa ditemukan", students[i])
+}
+
+func createStudent(c *fiber.Ctx) error {
+	var req CreateStudentRequest
+
+	// Membaca body JSON dari request klien
+	if err := c.BodyParser(&req); err != nil {
+		return fail(c, fiber.StatusBadRequest, "body harus berupa JSON yang valid") // 400 Bad Request
+	}
+
+	errs := map[string]string{}
+	req.Name = strings.TrimSpace(req.Name)
+	req.NIM = strings.TrimSpace(req.NIM)
+
+	// Validasi input kosong
+	if req.Name == "" {
+		errs["name"] = "nama wajib diisi"
+	}
+	if req.NIM == "" {
+		errs["nim"] = "nim wajib diisi"
+	}
+	// Validasi rentang nilai yang masuk akal
+	if req.Grade < 0 || req.Grade > 100 {
+		errs["grade"] = "nilai harus berada di antara 0 dan 100"
+	}
+
+	// Mengecek apakah NIM sudah ada (menghindari duplikasi)
+	for _, s := range students {
+		if strings.EqualFold(s.NIM, req.NIM) {
+			return fail(c, fiber.StatusConflict, "mahasiswa dengan NIM tersebut sudah ada") // 409 Conflict
+		}
+	}
+
+	// Jika ada error pada validasi umum, kembalikan 422 Unprocessable Entity
+	if len(errs) > 0 {
+		return failValidation(c, errs)
+	}
+
+	// Membuat objek mahasiswa baru
+	baru := Student{
+		ID:        nextID,
+		NIM:       req.NIM,
+		Name:      req.Name,
+		Grade:     req.Grade,
+		IsActive:  true, // Nilai default mahasiswa baru adalah aktif
+		CreatedAt: time.Now(),
+	}
+
+	// Memasukkan ke dalam array dan menambah nextID untuk data berikutnya
+	students = append(students, baru)
+	nextID++
+
+	// Mengembalikan 201 Created beserta header Location yang berisi URL data baru
+	return created(c, "mahasiswa berhasil ditambahkan", baru, "/api/v1/students/"+strconv.Itoa(baru.ID))
 }
