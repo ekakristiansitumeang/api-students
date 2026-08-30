@@ -1,10 +1,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"strings"
 	"time"
+
+	"api-students/app/repository"
+	"api-students/config"
+	"api-students/database"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
@@ -18,8 +23,6 @@ var metodeBerbody = map[string]bool{
 	fiber.MethodPatch: true,
 }
 
-// requireJSON menolak request berisi body yang Content-Type-nya bukan JSON.
-// Status yang tepat untuk kasus ini adalah 415 Unsupported Media Type.
 func requireJSON(c *fiber.Ctx) error {
 	if metodeBerbody[c.Method()] {
 		ct := c.Get("Content-Type")
@@ -31,8 +34,23 @@ func requireJSON(c *fiber.Ctx) error {
 }
 
 func main() {
+	// 1. Konfigurasi
+	config.LoadEnv()
+
+	// 2. Koneksi basis data
+	pool, err := database.NewPool(context.Background())
+	if err != nil {
+		log.Fatalf("gagal koneksi database: %v", err)
+	}
+	defer pool.Close()
+
+	// 3. Perakitan: pool -> repository -> handler
+	studentRepo := repository.NewStudentRepository(pool)
+	studentHandler := NewStudentHandler(studentRepo)
+
+	// 4. Aplikasi Fiber
 	app := fiber.New(fiber.Config{
-		AppName: "Tugas Mandiri - API Students",
+		AppName: "Tugas Mandiri - API Students (PostgreSQL)",
 		ErrorHandler: func(c *fiber.Ctx, err error) error {
 			status := fiber.StatusInternalServerError
 			pesan := "terjadi kesalahan pada server"
@@ -45,38 +63,43 @@ func main() {
 		},
 	})
 
-	// Middleware Global
 	app.Use(requestid.New())
 	app.Use(logger.New(logger.Config{
 		Format: "[${time}] ${locals:requestid} ${method} ${path} ${status} ${latency}\n",
 	}))
 	app.Use(cors.New())
 
-	// Endpoint dasar
 	app.Get("/", func(c *fiber.Ctx) error {
-		return c.SendString("Hello, Student API!")
+		return c.SendString("Hello, Student API is now powered by PostgreSQL!")
 	})
 
-	// Grup API Utama
 	api := app.Group("/api/v1")
+
+	// Endpoint health kini ikut memastikan koneksi ke database
 	api.Get("/health", func(c *fiber.Ctx) error {
-		return ok(c, "server berjalan", fiber.Map{"timestamp": time.Now()})
+		ctx, cancel := context.WithTimeout(c.UserContext(), 2*time.Second)
+		defer cancel()
+
+		if err := pool.Ping(ctx); err != nil {
+			return fail(c, fiber.StatusServiceUnavailable, "database tidak dapat dihubungi")
+		}
+		return ok(c, "server dan database berjalan", nil)
 	})
 
-	// Grup Khusus Mahasiswa dengan Middleware JSON
+	// Rute mahasiswa kini memanggil method dari studentHandler
 	studentsGroup := api.Group("/students", requireJSON)
-	studentsGroup.Get("/", listStudents)
-	studentsGroup.Get("/:id", getStudent)
-	studentsGroup.Post("/", createStudent)
-	studentsGroup.Put("/:id", replaceStudent)
-	studentsGroup.Patch("/:id", patchStudent)
-	studentsGroup.Delete("/:id", deleteStudent)
+	studentsGroup.Get("/", studentHandler.List)
+	studentsGroup.Get("/:id", studentHandler.Get)
+	studentsGroup.Post("/", studentHandler.Create)
+	studentsGroup.Put("/:id", studentHandler.Replace)
+	studentsGroup.Patch("/:id", studentHandler.Patch)
+	studentsGroup.Delete("/:id", studentHandler.Delete)
 
-	// Endpoint yang tidak dikenal akan dialihkan ke pesan error 404
 	app.Use(func(c *fiber.Ctx) error {
 		return fail(c, fiber.StatusNotFound, "endpoint tidak ditemukan")
 	})
 
-	fmt.Println("Server berjalan di http://localhost:3000")
-	log.Fatal(app.Listen(":3000"))
+	port := config.GetEnv("APP_PORT", "3000")
+	fmt.Println("Server berjalan di http://localhost:" + port)
+	log.Fatal(app.Listen(":" + port))
 }

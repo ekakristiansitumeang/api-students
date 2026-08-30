@@ -1,41 +1,36 @@
-package main
+package model
 
 import "time"
 
-// Student adalah model data utama
 type Student struct {
 	ID        int       `json:"id"`
 	NIM       string    `json:"nim"`
 	Name      string    `json:"name"`
-	Grade     float64   `json:"grade"` // <--- Diubah ke float64
+	Grade     float64   `json:"grade"`
 	IsActive  bool      `json:"is_active"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// CreateStudentRequest untuk POST
 type CreateStudentRequest struct {
 	NIM   string  `json:"nim"`
 	Name  string  `json:"name"`
-	Grade float64 `json:"grade"` // <--- Diubah ke float64
+	Grade float64 `json:"grade"`
 }
 
-// ReplaceStudentRequest untuk PUT
 type ReplaceStudentRequest struct {
 	NIM      string  `json:"nim"`
 	Name     string  `json:"name"`
-	Grade    float64 `json:"grade"` // <--- Diubah ke float64
+	Grade    float64 `json:"grade"`
 	IsActive bool    `json:"is_active"`
 }
 
-// PatchStudentRequest untuk PATCH
 type PatchStudentRequest struct {
 	NIM      *string  `json:"nim,omitempty"`
 	Name     *string  `json:"name,omitempty"`
-	Grade    *float64 `json:"grade,omitempty"` // <--- Diubah ke *float64 (pakai pointer)
+	Grade    *float64 `json:"grade,omitempty"`
 	IsActive *bool    `json:"is_active,omitempty"`
 }
 
-// Amplop baku untuk semua respons (tetap sama seperti sebelumnya)
 type WebResponse struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
@@ -51,7 +46,6 @@ type Meta struct {
 	TotalPages int `json:"total_pages"`
 }
 
-// ListQuery untuk membaca query string (tetap sama seperti sebelumnya)
 type ListQuery struct {
 	Page     int
 	Limit    int
@@ -59,4 +53,8 @@ type ListQuery struct {
 	Sort     string
 	Order    string
 	IsActive *bool
+}
+
+func (q ListQuery) Offset() int {
+	return (q.Page - 1) * q.Limit
 }
